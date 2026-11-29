@@ -30,6 +30,9 @@ async function completeTransaction(isQuickCart) {
   var _isQuick = isQuickCart || getActiveCartTarget() === 'quick';
   var _cart = getActiveCart(isQuickCart);
   if (!_cart || _cart.length === 0) { showToast(t('cartEmpty'), 'error'); playError(); return false; }
+  // ponytail: snapshot sold lines so a scan arriving during the write survives.
+  var _soldQty = new Map();
+  for (var _sq = 0; _sq < _cart.length; _sq++) _soldQty.set(_cart[_sq], _cart[_sq].qty);
   var _customerId = DOM.customerSelect && DOM.customerSelect.value ? parseInt(DOM.customerSelect.value) : null;
   if (askCustomerModalOpen) return false;
   if (settings.askCustomerEnabled && !_isQuick && _customerId === null && !customerAskShown) { customerAskShown = true; openAskCustomerModal(); return false; }
@@ -181,15 +184,25 @@ async function completeTransaction(isQuickCart) {
     var _results = await dbMultiOp(_ops);
     var _txSavedId = _txSaleId;
 
-    // Quick cart cleanup
+    // Remove only what was sold; scans that landed mid-write stay for next sale.
+    var _dropSoldLines = function(target) {
+      var _live = window[target] || [], _kept = [];
+      for (var _li = 0; _li < _live.length; _li++) {
+        var _line = _live[_li];
+        if (!_line || !_soldQty.has(_line)) { _kept.push(_line); continue; }
+        var _extra = (Number(_line.qty) || 0) - (Number(_soldQty.get(_line)) || 0);
+        if (_extra > 0) { _line.qty = _extra; _kept.push(_line); }
+      }
+      window[target] = _kept;
+    };
     if (_isQuick) {
-      window.quickCart = [];
+      _dropSoldLines('quickCart');
       window.quickCustomerMode = false;
       window.quickCustomerActive = false;
       if (window.quickCustomerSnapshot) { window.cart = JSON.parse(JSON.stringify(window.quickCustomerSnapshot.mainCart)); }
       var _qcmBtn = document.getElementById('btn-quick-customer-mode');
       if (_qcmBtn) { _qcmBtn.textContent = t('quickCustomerBtn'); _qcmBtn.classList.remove('btn-warning'); _qcmBtn.classList.add('btn-secondary'); }
-    } else { window.cart = []; }
+    } else { _dropSoldLines('cart'); }
 
     renderCart();
     if (typeof onFastClientSold === 'function') onFastClientSold();
@@ -208,7 +221,9 @@ async function completeTransaction(isQuickCart) {
     }
     if (typeof refreshAnalytics === 'function') await refreshAnalytics(); else if (typeof loadAnalytics === 'function') await loadAnalytics();
     if (currentView === 'customers') loadCustomers();
-    updateLastScannedItem(null); resetScanner(); customerAskShown = false;
+    // ponytail: don't wipe the next sale's scan/prompt during post-commit work.
+    if (!(window.cart && window.cart.length) && !(window.quickCart && window.quickCart.length) && !window.meterPromptActive) { updateLastScannedItem(null); resetScanner(); }
+    customerAskShown = false;
     try { if (typeof refreshProductsCache === 'function') await refreshProductsCache(); } catch (e) {}
     return true;
   } catch (err) {
