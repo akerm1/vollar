@@ -1,7 +1,7 @@
 {
   "name": "vollar-pos",
-  "version": "2.0.43",
-  "description": "Vollar POS â€” Caisse pour magasin",
+  "version": "2.0.53",
+  "description": "Vollar POS — Caisse pour magasin",
   "main": "electron/main.js",
   "author": "Vollar",
   "license": "UNLICENSED",
@@ -36,6 +36,7 @@
     "directories": {
       "output": "release"
     },
+    "afterPack": "tools/after-pack.js",
     "publish": {
       "provider": "github",
       "owner": "akerm1",
@@ -50,6 +51,7 @@
       "signAndEditExecutable": false
     },
     "nsis": {
+      "include": "build/installer.nsh",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,

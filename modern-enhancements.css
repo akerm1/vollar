@@ -315,6 +315,42 @@ body.dark-mode .settings-nav-item.active { background: #33343a !important; color
 #view-checkout .checkout-right { border-radius: 0; }
 #view-checkout .checkout-main-layout { gap: 0; }
 #view-checkout .checkout-cart-split { padding: 4px 8px 6px; }
-.quick-boxes-row { max-height: 110px; grid-auto-rows: 40px; }
-.quick-box { min-height: 0; height: 40px; }
+/* P6-07: Modern quick boxes use custom sizing in style.css */
+/* The generic quick-box rule below only applies to classic mode */
+.quick-boxes-wrap:not(.qb-modern) .quick-boxes-row { max-height: 110px; grid-auto-rows: 40px; }
+.quick-boxes-wrap:not(.qb-modern) .quick-box { min-height: 0; height: 40px; }
+/* Hide modern image elements in classic mode */
+.quick-boxes-wrap:not(.qb-modern) .quick-box-img { display: none; }
+.quick-boxes-wrap:not(.qb-modern) .quick-box-img-quick-box-img-empty { display: none; }
 #view-checkout .checkout-top-total-value { font-size: 34px; }
+/* P6-06: Dark mode for uncovered components */
+body.dark-mode .checkout-breakdown { background: var(--theme-card) !important; border-color: var(--theme-border) !important; color: var(--theme-text) !important; }
+body.dark-mode .qty-controls button { background: var(--theme-card) !important; border-color: var(--theme-border) !important; color: var(--theme-text) !important; }
+body.dark-mode .clean-card { background: var(--theme-card) !important; border-color: var(--theme-border) !important; color: var(--theme-text) !important; }
+body.dark-mode .expense-card { background: var(--theme-card) !important; border-color: var(--theme-border) !important; color: var(--theme-text) !important; }
+body.dark-mode .ls-card { background: var(--theme-card) !important; border-color: var(--theme-border) !important; color: var(--theme-text) !important; }
+body.dark-mode .variant-picker-btn { background: var(--theme-card) !important; border-color: var(--theme-border) !important; color: var(--theme-text) !important; }
+body.dark-mode .structure-card { background: var(--theme-card) !important; border-color: var(--theme-border) !important; color: var(--theme-text) !important; }
+body.dark-mode .hub-bill { background: var(--theme-card) !important; border-color: var(--theme-border) !important; color: var(--theme-text) !important; }
+body.dark-mode .hub-view-toggle { background: var(--theme-card) !important; border-color: var(--theme-border) !important; }
+body.dark-mode .hub-view-btn { color: var(--theme-text) !important; }
+body.dark-mode .hub-view-btn + .hub-view-btn { border-left-color: var(--theme-border) !important; }
+body.dark-mode .hub-view-btn:hover { background: rgba(255, 255, 255, 0.08) !important; }
+body.dark-mode .hub-view-btn.is-active { background: #6b5ce0 !important; color: #fff !important; }
+body.dark-mode .hub-bill-labels { color: var(--theme-text) !important; }
+body.dark-mode .hub-bill-date { color: var(--theme-text) !important; }
+body.dark-mode .hub-bill-ref { color: var(--theme-text) !important; opacity: 0.85; }
+body.dark-mode .hub-bill-count { background: rgba(255, 255, 255, 0.12) !important; color: var(--theme-text) !important; }
+body.dark-mode .return-panel { background: var(--theme-card) !important; border-color: var(--theme-border) !important; color: var(--theme-text) !important; }
+body.dark-mode .supplier-modal { background: var(--theme-card) !important; border-color: var(--theme-border) !important; color: var(--theme-text) !important; }
+body.dark-mode .expense-move-modal { background: var(--theme-card) !important; border-color: var(--theme-border) !important; color: var(--theme-text) !important; }
+body.dark-mode .word-suggestion-popup { background: var(--theme-card) !important; border-color: var(--theme-border) !important; color: var(--theme-text) !important; }
+body.dark-mode .barcode-suggestions { background: var(--theme-card) !important; border-color: var(--theme-border) !important; color: var(--theme-text) !important; }
+
+/* Analytics loading overlay - shows while the 40k-sale history is being read/processed */
+#view-analytics{position:relative}
+.analytics-loading-overlay{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(255,255,255,.72);z-index:40;backdrop-filter:blur(1px)}
+.analytics-loading-overlay.active{display:flex;flex-direction:column;gap:12px}
+.analytics-loading-spinner{width:44px;height:44px;border:4px solid #e5e7eb;border-top-color:#6366f1;border-radius:50%;animation:analytics-spin .8s linear infinite}
+.analytics-loading-label{font-size:13px;color:#4b5563;font-weight:600}
+@keyframes analytics-spin{to{transform:rotate(360deg)}}

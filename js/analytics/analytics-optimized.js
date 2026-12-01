@@ -6,8 +6,8 @@
 
   // Default chunk size for processing sales
   const CHUNK_SIZE = 200;
-  // Maximum time per chunk (ms) - yields to browser via requestIdleCallback
-  const CHUNK_BUDGET_MS = 16;
+  // Maximum time per chunk (ms) - yields to browser so scroll/paint stays alive
+  const CHUNK_BUDGET_MS = 60;
 
   // Get timestamp boundaries for common periods
   function getPeriodRange(period) {
@@ -40,13 +40,7 @@
 
   // Sleep/yield helper using requestIdleCallback
   function yieldToMainThread() {
-    return new Promise(resolve => {
-      if (window.requestIdleCallback) {
-        window.requestIdleCallback(resolve, { timeout: CHUNK_BUDGET_MS });
-      } else {
-        setTimeout(resolve, 0);
-      }
-    });
+    return new Promise(resolve => setTimeout(resolve, 0));
   }
 
   // Main optimized analytics loader
@@ -56,9 +50,12 @@
       fromTs = null,              // Custom from timestamp (ms)
       toTs = null,                // Custom to timestamp (ms)
       onProgress = null,          // Callback: (processed, total) => void
-      forceRefresh = false        // Bypass cache
+      forceRefresh = false,       // Bypass cache
+      silent = false              // Warm the cache without touching the DOM
     } = options;
 
+    try {
+    if (!silent && typeof window.showAnalyticsLoading === 'function') window.showAnalyticsLoading();
     console.log('📊 Loading analytics (optimized)...', { period, fromTs, toTs });
 
     // Reuse computed analytics only when no store changed and the query matches
@@ -70,6 +67,7 @@
         _analyticsCache.cacheDate === new Date().toISOString().split('T')[0] &&
         _analyticsCache.versionSig === _versionSig && _analyticsCache.querySig === _querySig) {
       console.log('✅ Analytics loaded from cache');
+      if (silent) return _analyticsCache;
       return _applyCachedAnalytics();
     }
 
@@ -88,6 +86,7 @@
       dbGetAll('expenses')
     ]);
 
+    const productMap = new Map(products.map(p => [p.barcode, p]));
     const customerMap = new Map(customers.map(c => [c.id, c]));
     const debtIndex = _buildDebtIndex(customers);
 
@@ -143,6 +142,7 @@
     }
 
     // Process in chunks
+    let lastYield = Date.now();
     for (let i = 0; i < sales.length; i += CHUNK_SIZE) {
       const chunk = sales.slice(i, i + CHUNK_SIZE);
       
@@ -158,7 +158,7 @@
           actualProfit = sale._actualProfit || 0;
         } else {
           // Will be calculated later by calculateActualRevenueAndProfit if needed
-          const calc = await calculateActualRevenueAndProfit(sale, customerMap);
+          const calc = await calculateActualRevenueAndProfit(sale, productMap, debtIndex);
           actualRevenue = calc.actualRevenue;
           actualProfit = calc.actualProfit;
           sale._actualRevenue = actualRevenue;
@@ -189,9 +189,11 @@
         onProgress(Math.min(i + CHUNK_SIZE, sales.length), sales.length);
       }
 
-      // Yield to main thread every chunk
-      if (i + CHUNK_SIZE < sales.length) {
+      // ponytail: yield on a time budget, not every chunk — 200 idle round-trips
+      // cost seconds on a 40k history. Revisit if one chunk ever exceeds ~50 ms.
+      if (i + CHUNK_SIZE < sales.length && Date.now() - lastYield >= CHUNK_BUDGET_MS) {
         await yieldToMainThread();
+        lastYield = Date.now();
       }
     }
 
@@ -268,10 +270,11 @@
     };
 
     // Apply to UI (deferred)
-    _applyAnalyticsToUI(_analyticsCache);
+    if (!silent) _applyAnalyticsToUI(_analyticsCache);
 
     console.log('✅ Analytics loaded successfully (optimized)');
     return _analyticsCache;
+    } catch (_ae) { console.error('Analytics load failed', _ae); if (!silent && typeof window.hideAnalyticsLoading === 'function') window.hideAnalyticsLoading(); throw _ae; }
   }
 
   // Build sales table HTML (extracted from original)
@@ -285,13 +288,22 @@
 
     let html = '';
     let grandRevenue = 0, grandProfit = 0;
+    // ponytail: render at most this many sale rows; totals still cover every sale.
+    // Older sales stay reachable via the per-day detail table.
+    const ROW_CAP = 500;
+    let rowsRendered = 0;
 
     for (const [customerName, sales] of customerGroups) {
       let custRevenue = 0, custProfit = 0;
       html += `<tr class="customer-group-header"><td colspan="10"><strong>${escapeHtml(customerName)}</strong></td></tr>`;
 
-      // ponytail: first 100 sales per customer in the table; add paging if needed.
-      for (const sale of sales.slice(0, 100)) {
+      for (const sale of sales) {
+        custRevenue += sale._actualRevenue || 0;
+        custProfit += sale._actualProfit || 0;
+        grandRevenue += sale._actualRevenue || 0;
+        grandProfit += sale._actualProfit || 0;
+        if (rowsRendered >= ROW_CAP) continue;
+        rowsRendered++;
         const date = new Date(sale.timestamp);
         const dateStr = date.toLocaleString('fr-FR');
         const [datePart, timePart] = dateStr.split(' ');
@@ -328,11 +340,6 @@
         const partialBadge = isPartial ? '<span class="an-badge an-badge-partial">Partiel</span>' : '';
         const paidDebtBadge = isPaid && sale.isDebt ? '<span class="an-badge an-badge-paid">Payée</span>' : '';
 
-        custRevenue += revenue;
-        custProfit += profit;
-        grandRevenue += revenue;
-        grandProfit += profit;
-
         const rowClass = 'analytics-sale-row' + (sale.quickCustomerSale ? ' quick-sale-row' : '') + (isPaid ? ' debt-paid' : ' debt-unpaid');
         html += `<tr data-sale-id="${sale.id}" class="${rowClass}">
           <td><div class="sale-id-row"><span class="sale-id">#${sale.id}${quickBadge}</span>${unpaidBadge}${partialBadge}${paidDebtBadge}${discountHtml}
@@ -356,6 +363,10 @@
 
     const marginPct = grandRevenue > 0 ? (grandProfit / grandRevenue * 100).toFixed(1) : '0.0';
     html += `<tr class="grand-total-row"><td colspan="4" class="gtr-label">📊 TOTAL GÉNÉRAL:</td><td class="gtr-revenue">${formatPrice(grandRevenue)}</td><td colspan="2"></td><td class="gtr-profit">${formatPrice(grandProfit)}</td><td class="gtr-margin">${marginPct}%</td><td></td></tr>`;
+
+    if (rowsRendered >= ROW_CAP && processedSales.length > rowsRendered) {
+      html += `<tr class="grand-total-row"><td colspan="10" class="gtr-label" style="font-weight:500;">Affichage des ${rowsRendered} ventes les plus récentes sur ${processedSales.length} — les sous-totaux couvrent tout l'historique. Ventes plus anciennes : « Détail par jour ».</td></tr>`;
+    }
 
     return html || '<tr><td colspan="10" class="empty-state"><div class="empty-icon">📊</div><div class="empty-text">Aucune vente enregistrée</div></td></tr>';
   }
@@ -395,6 +406,7 @@
         await updateLastSoldItems(cache.processedSales, cache.customerMap, true, cache.debtIndex);
       }
 
+      if (typeof window.hideAnalyticsLoading === 'function') window.hideAnalyticsLoading();
       // Render daily breakdown, payment details, expenses (deferred)
       if (window.requestIdleCallback) {
         window.requestIdleCallback(() => renderDailyBreakdown(cache.processedSales, cache.expensesData), { timeout: 2000 });
@@ -419,6 +431,20 @@
     _applyAnalyticsToUI(_analyticsCache);
     return Promise.resolve(_analyticsCache);
   }
+
+  // Warm the cache once, off the critical path, so the first analytics open is
+  // instant. ponytail: one shot only — a sale invalidates it anyway, and a
+  // per-sale precompute belongs in completeTransaction if it ever matters.
+  function _warmAnalyticsCache() {
+    try {
+      if (window['currentView'] === 'analytics') return;
+      if (typeof cart !== 'undefined' && cart && cart['length']) return;
+      if (typeof db === 'undefined' || !db) return;
+      loadAnalyticsOptimized({ period: 'total', silent: true })['catch'](function () {});
+    } catch (e) { /* warming is best-effort */ }
+  }
+  window.addEventListener('load', function () { setTimeout(_warmAnalyticsCache, 6000); });
+  window['_warmAnalyticsCache'] = _warmAnalyticsCache;
 
   // Export
   window.loadAnalyticsOptimized = loadAnalyticsOptimized;
