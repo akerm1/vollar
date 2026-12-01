@@ -196,5 +196,15 @@ ctx.__dbTxn = async () => { txnCalls++; return [{ id: 1, name: 'article' }]; };
   warmCtx.cart = []; warmCtx.db = null; warmCtx.warm();
   assert.strictEqual(warmCtx.calls, 0, 'warm-up must stay out of the way (view open, cart busy, db not ready)');
 
+  // Day label formatting: cache per distinct day (40k sales -> 732 Intl formats, not 40k).
+  assert.ok(uiSrc.includes('_0xdayLabels') && uiSrc.includes("_0xdayLabels[_0x59129c]"),
+    'renderDailyBreakdown must cache the formatted day label per day key');
+
+  // Revisit: skip the 700KB table/daily rebuild when cache+DOM already match.
+  assert.ok(analyticsSrc.includes('_lastRenderedSig'),
+    'analytics revisit must skip full DOM rebuild when data and DOM already match');
+  assert.ok(analyticsSrc.includes("hideAnalyticsLoading"),
+    'analytics fast path must still hide the loading overlay');
+
   console.log('PASS - read cache + view loading');
 })().catch(e => { console.error(e); process.exitCode = 1; });

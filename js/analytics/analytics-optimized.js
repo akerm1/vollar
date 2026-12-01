@@ -427,9 +427,22 @@
   }
 
   // Apply cached analytics (when cache is valid)
+  let _lastRenderedSig=null;
   function _applyCachedAnalytics() {
-    _applyAnalyticsToUI(_analyticsCache);
-    return Promise.resolve(_analyticsCache);
+    const cache=_analyticsCache;
+    const sig=(cache.versionSig||'')+'|'+(cache.querySig||'');
+    const tableReady=!!document.getElementById('analytics-table-body');
+    const dailyReady=!!(document.getElementById('daily-breakdown-container')&&document.getElementById('daily-breakdown-container').innerHTML);
+    if(_lastRenderedSig===sig&&tableReady&&dailyReady){
+      updateMetricCards(cache.metrics);
+      updateInventoryMetrics(cache.products||[]);
+      if(typeof window.domainSupportsCredit==='function'&&window.domainSupportsCredit()){updateCard('analytics-total-debt',cache.totalDebtText);updateCard('analytics-customers-with-debt',cache.customersWithDebt);}
+      if(typeof window.hideAnalyticsLoading==='function')window.hideAnalyticsLoading();
+      return Promise.resolve(cache);
+    }
+    _lastRenderedSig=sig;
+    _applyAnalyticsToUI(cache);
+    return Promise.resolve(cache);
   }
 
   // Warm the cache once, off the critical path, so the first analytics open is
